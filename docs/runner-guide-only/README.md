@@ -213,8 +213,9 @@ label rather than a guessed or broad label.
   rehearsal, in repository scope. Organization scope and real EC2 have not.
 - The controller currently serves one App installation and one replica.
 - The webhook queue is in memory, so a crash can lose queued events.
-- A runner created for a job cancelled while queued waits for another job or
-  until its lifetime (`RUNNER_MAX_LIFETIME`) ends.
+- A runner created for a job cancelled while queued is released after it has
+  been idle for `IDLE_RUNNER_RELEASE_AFTER` (default two minutes), if no job is
+  waiting; otherwise it waits for a job or its lifetime (`RUNNER_MAX_LIFETIME`).
 - Organization-level JIT is implemented and tested against a fake GitHub only.
   Repository-level JIT needs broader GitHub App permissions and remains the
   default for compatibility.
