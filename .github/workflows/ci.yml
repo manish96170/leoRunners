@@ -62,3 +62,6 @@ jobs:
       - name: Verify image runs as non-root
         working-directory: .
         run: test "$(docker image inspect leo-runners/controller:ci --format '{{.Config.User}}')" = "65532:65532"
+      - name: Test the image publication record tool
+        working-directory: .
+        run: bash tools/image-publication/test.sh
