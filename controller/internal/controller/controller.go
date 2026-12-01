@@ -14,6 +14,7 @@ import (
 	"github.com/leo-runners/ci-platform/controller/internal/telemetry"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -30,6 +31,14 @@ type Service struct {
 	RunnerNamePrefix string
 	CapacityRegistry *capacity.Registry
 	ScopePolicy      *github.ScopePolicy
+	// IdleRunners lists the runners GitHub knows about. When set, the controller
+	// can release idle runners it created (see ReleaseIdleRunners).
+	IdleRunners IdleRunnerSource
+	// IdleAfter is how long a runner must stay idle before it is released.
+	IdleAfter time.Duration
+
+	idleMu    sync.Mutex
+	idleSince map[string]time.Time
 }
 
 func (s *Service) HandleWorkflowJob(ctx context.Context, event github.WorkflowJobEvent) (err error) {
@@ -211,7 +220,7 @@ func (s *Service) finish(ctx context.Context, jobID string, final state.JobState
 //
 // A job that ends without ever running (cancelled while queued) names no runner.
 // Its own runner is left alone: it stays available for the next queued job, and
-// is removed by its lifetime if none comes.
+// is removed by ReleaseIdleRunners once it has sat idle, or by its lifetime.
 func (s *Service) retireRunnerThatRan(ctx context.Context, event github.WorkflowJobEvent) error {
 	jobNumber, ok := s.createdForJobNumber(event.Job.RunnerName)
 	if !ok {
@@ -228,6 +237,12 @@ func (s *Service) retireRunnerThatRan(ctx context.Context, event github.Workflow
 	if err != nil {
 		return err
 	}
+	return s.terminateRunnerRecord(ctx, runner, lease)
+}
+
+// terminateRunnerRecord powers off a runner and records it, with its lease, as
+// terminated.
+func (s *Service) terminateRunnerRecord(ctx context.Context, runner state.Runner, lease state.Lease) error {
 	provider := s.Provider
 	if s.Providers != nil {
 		var found bool
@@ -247,7 +262,7 @@ func (s *Service) retireRunnerThatRan(ctx context.Context, event github.Workflow
 		return err
 	}
 	lease.State = state.LeaseTerminated
-	_, err = s.State.SaveLease(ctx, lease, lease.Revision)
+	_, err := s.State.SaveLease(ctx, lease, lease.Revision)
 	return err
 }
 

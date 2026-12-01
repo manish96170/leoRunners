@@ -171,8 +171,26 @@ this). Two consequences are built in:
   provider-side backstop.
 
 The cost of the second rule is that a runner created for a job cancelled while
-queued waits, idle, for another job or for its lifetime. Keep the lifetime
-short enough that this is acceptable.
+queued has nothing to do. A separate sweep releases it (see "Releasing idle
+runners"); the lifetime stays as the hard backstop.
+
+### Releasing idle runners
+
+Every 15 seconds the controller may terminate a runner it created that is idle.
+It does so only when all of these hold, and any GitHub error releases nothing:
+
+- No job is waiting (queued, provisioning or assigned). An idle runner then has
+  no one to serve, and a new job creates its own runner.
+- GitHub lists a runner with the name the controller gave it, `online` and not
+  `busy`. A runner still registering, offline or busy is never touched, and
+  neither is a runner the controller has no record of.
+- It has been idle for `IDLE_RUNNER_RELEASE_AFTER` (default `2m`, minimum `10s`,
+  `0` turns the sweep off), counted from when it last became idle.
+- A second look at GitHub, right before terminating, still shows it idle.
+
+The sweep needs the runner list, so it runs only when JIT is enabled, and it
+lists the allowed repositories (repository scope) or organizations (organization
+scope). The GitHub App already needs that read access to confirm registration.
 
 ## Webhook processing
 

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -331,6 +332,7 @@ func configureGitHubAssignment(service *controller.Service, repository state.Rep
 		log.Fatalf("GitHub scope policy is required when JIT is enabled: %v", err)
 	}
 	service.ScopePolicy = &scope
+	startIdleRelease(service, client, orgScope, scope)
 	service.Assignment = &runners.Service{State: repository, Provider: provider, JIT: controller.GitHubJITAdapter{Client: client, Organization: orgScope}, Registration: controller.GitHubRegistrationAdapter{Verifier: verifier, Organization: orgScope}, RunnerGroupID: &groupID, Policy: runners.AssignmentPolicy{Organizations: append([]string(nil), scope.Organizations...), Repositories: append([]string(nil), scope.Repositories...), AllowedLabels: append([]string(nil), scope.AllowedLabels...), RunnerGroupID: groupID, AllowForks: scope.AllowForks}}
 }
 
@@ -370,4 +372,59 @@ func splitCSV(value string) []string {
 		}
 	}
 	return out
+}
+
+// idleReleaseAfter reads IDLE_RUNNER_RELEASE_AFTER: how long a runner the
+// controller created must sit idle before it is released. Empty selects two
+// minutes and "0" turns releasing off. Anything shorter than 10 seconds is
+// refused, because a runner that has just registered looks idle until GitHub
+// hands it a job.
+func idleReleaseAfter(value string) (time.Duration, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return 2 * time.Minute, nil
+	}
+	if value == "0" {
+		return 0, nil
+	}
+	parsed, err := time.ParseDuration(value)
+	if err != nil {
+		return 0, fmt.Errorf("IDLE_RUNNER_RELEASE_AFTER: %w", err)
+	}
+	if parsed < 10*time.Second || parsed > 24*time.Hour {
+		return 0, fmt.Errorf("IDLE_RUNNER_RELEASE_AFTER must be 0 or between 10s and 24h, got %s", parsed)
+	}
+	return parsed, nil
+}
+
+// startIdleRelease releases runners that have nothing to do (see
+// controller.Service.ReleaseIdleRunners). It needs the GitHub client, so it runs
+// only when JIT is enabled.
+func startIdleRelease(service *controller.Service, client *github.Client, orgScope bool, scope github.ScopePolicy) {
+	after, err := idleReleaseAfter(os.Getenv("IDLE_RUNNER_RELEASE_AFTER"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if after == 0 {
+		log.Printf("idle runner release is off")
+		return
+	}
+	service.IdleRunners = controller.NewGitHubIdleSource(client, orgScope, scope.Organizations, scope.Repositories)
+	service.IdleAfter = after
+	log.Printf("idle runners are released after %s", after)
+	go func() {
+		ticker := time.NewTicker(15 * time.Second)
+		defer ticker.Stop()
+		for now := range ticker.C {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			released, err := service.ReleaseIdleRunners(ctx, now.UTC())
+			cancel()
+			if len(released) > 0 {
+				log.Printf("released idle runners %v", released)
+			}
+			if err != nil {
+				log.Printf("idle runner release: %v", err)
+			}
+		}
+	}()
 }

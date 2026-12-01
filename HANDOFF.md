@@ -228,8 +228,8 @@ there by design (no arm64 build), which is the point of the real x64 step.
   is in memory.
 - Repository scope needs the broad Administration permission and the Default
   group; organization scope is untested against github.com.
-- A runner created for a job cancelled while queued waits for another job or its
-  lifetime.
+- A runner created for a job cancelled while queued is released by the idle
+  sweep (`IDLE_RUNNER_RELEASE_AFTER`) once no job is waiting; unproven live.
 - The integration job (legacy Terraform, Cypress, Docker, teardown) has not run
   on a LeoRunners runner.
 - An existing state table with TTL on `expires_at` must be switched to `ttl_at`
