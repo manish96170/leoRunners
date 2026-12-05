@@ -53,6 +53,17 @@ step is a real x64 EC2 run of the same throwaway repository, using two AMIs
   initiative.** When the owner approves a change, make exactly that change and
   say what it was. GitHub asks for "Confirm access" (re-authentication) on some
   settings pages; that step is the owner's.
+- **Disk hygiene.** The rehearsal and the tests leave real weight behind (Docker
+  build cache and images, Go build directories, scratch clones, logs, evidence).
+  Whoever creates a temporary file, image, container or volume removes it when
+  the task ends, when it fails, and when it is restarted. Prefer `mktemp -d` with
+  a `trap ... EXIT`. Remove only what you created; for Docker use `docker builder
+  prune -af` (build cache) and `docker image prune -f` (dangling images), and
+  `docker volume prune -f` (dangling volumes) only with the owner's standing
+  permission. Never delete images or containers in use or ones that are not
+  yours. Check `df -h` before a heavy step (image build, rehearsal) and stop and
+  report if free space is low. Keep evidence (launch-check output) until the
+  owner says it is no longer needed.
 - License: PolyForm Noncommercial 1.0.0.
 
 ### Who owns what
